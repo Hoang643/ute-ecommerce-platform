@@ -42,7 +42,7 @@ public final class Products {
     public record Detail(Long id, String name, String slug, String shopName, Long categoryId, Long brandId,
                          String shortDescription, String description, ProductStatus status,
                          ApprovalStatus approvalStatus, String rejectionReason, LocalDateTime updatedAt,
-                         List<Photo> images, List<Spec> specifications, List<Variant> variants) {}
+                         List<Photo> images, List<Spec> specifications, List<Variant> variants, Long shopId) {}
 
     public record Variant(Long id, String sku, String name, BigDecimal price, BigDecimal originalPrice,
                           int availableQuantity, Integer weightGram, String imageUrl,

@@ -30,10 +30,10 @@ window.addEventListener('storage', event => {
     if (!event.key || event.key.startsWith(prefix)) window.dispatchEvent(new Event('basket-change'));
 });
 
-function snapshot({id, name, price, imageUrl, variantId, shopName}) {
+function snapshot({id, name, price, imageUrl, variantId, shopName, shopId}) {
     return {
         id, name: String(name || ''), price: Number(price) || 0, imageUrl: safeUrl(imageUrl),
-        variantId: validId(variantId) ? variantId : null, shopName: String(shopName || '')
+        variantId: validId(variantId) ? variantId : null, shopName: String(shopName || ''), shopId: validId(shopId) ? shopId : null
     };
 }
 
@@ -65,10 +65,64 @@ export function cartCount() {
     return cartRows().reduce((count, row) => count + row.quantity, 0);
 }
 
-export function saveCart(rows) {
+function storeCart(rows) {
     write('cart', rows.map(row => ({
         ...snapshot(row), quantity: row.quantity, selected: row.selected
     })));
+}
+
+// Signed-in customers also keep the cart on the server. Requests run one after another.
+let pending = Promise.resolve();
+
+function remote(method, body) {
+    const token = sessionStorage.getItem('ute-access');
+    const headers = {Authorization:'Bearer ' + token};
+    if (body) headers['Content-Type'] = 'application/json';
+    return fetch('/api/customer/cart', {method, headers, body:body && JSON.stringify(body), keepalive:true});
+}
+
+function upload(rows) {
+    if (!sessionStorage.getItem('ute-access')) return pending;
+    const items = rows.map(row => ({variantId:row.variantId, quantity:row.quantity}));
+    pending = pending.then(() => remote('PUT', {items})).catch(() => {});
+    return pending;
+}
+
+export function saveCart(rows) {
+    storeCart(rows);
+    upload(rows);
+}
+
+// Once per tab and account a non-empty server cart wins over this browser's copy.
+// Items picked before signing in are then moved into the account's cart.
+export async function syncCart() {
+    const token = sessionStorage.getItem('ute-access');
+    const account = sessionStorage.getItem('ute-user-id');
+    if (!token || !account) return;
+    const flag = 'ute-cart-synced:' + account;
+    const guestKey = prefix + 'guest:cart';
+    let guest = [];
+    try { guest = JSON.parse(localStorage.getItem(guestKey)) || []; } catch { /* unreadable guest cart */ }
+    const first = !sessionStorage.getItem(flag);
+    if (!first && !guest.length) return;
+    let rows = cartRows();
+    if (first) {
+        const response = await remote('GET');
+        if (!response.ok) return;
+        const server = await response.json();
+        if (server.length) {
+            rows = server.map(row => ({
+                ...row, selected: rows.find(item => item.variantId === row.variantId)?.selected !== false
+            }));
+        }
+    }
+    for (const item of guest) {
+        if (!rows.some(row => row.variantId === item.variantId)) rows.push(item);
+    }
+    localStorage.removeItem(guestKey);
+    storeCart(rows);
+    await upload(cartRows());
+    sessionStorage.setItem(flag, '1');
 }
 
 export function addToCart(product, variant, quantity = 1) {
@@ -86,7 +140,7 @@ export function addToCart(product, variant, quantity = 1) {
         throw new Error('Chỉ còn ' + sku.availableQuantity + ' sản phẩm. Trong giỏ đã có ' + (current?.quantity || 0) + '.');
     }
     const row = {
-        id: product.id, name: product.name, variantId: sku.id, shopName: product.shopName,
+        id: product.id, name: product.name, variantId: sku.id, shopName: product.shopName, shopId: product.shopId,
         price: sku.price, imageUrl: sku.imageUrl || product.images?.[0]?.imageUrl,
         quantity: total, selected: true
     };

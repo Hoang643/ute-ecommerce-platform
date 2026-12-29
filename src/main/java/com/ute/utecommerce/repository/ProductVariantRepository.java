@@ -39,4 +39,8 @@ public interface ProductVariantRepository extends JpaRepository<ProductVariant, 
     Optional<ProductVariant> lockInventory(Long shopId, Long id);
 
     boolean existsByIdAndProduct_Shop_IdAndProduct_DeletedAtIsNull(Long id, Long shopId);
+
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("select v from ProductVariant v where v.id = :id")
+    Optional<ProductVariant> lockById(Long id);
 }

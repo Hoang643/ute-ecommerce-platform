@@ -28,6 +28,16 @@ public class CatalogPages {
         return "account";
     }
 
+    @GetMapping("/account/chat")
+    String chat() {
+        return "chat";
+    }
+
+    @GetMapping("/seller/orders")
+    String sellerOrders() {
+        return "seller-orders";
+    }
+
     @GetMapping("/account/wishlist")
     String favorites() {
         return "favorites";

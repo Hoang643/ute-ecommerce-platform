@@ -38,4 +38,10 @@ SELECT id, 'Cửa hàng UTECommerce', 'utecommerce-default-shop', 'Shop mặc đ
 FROM users
 WHERE email = 'seller@utecommerce.local';
 
+INSERT IGNORE INTO shipping_providers (code, name, tracking_url, status) VALUES
+ ('GHN', 'Giao Hàng Nhanh', NULL, 'ACTIVE'),
+ ('GHTK', 'Giao Hàng Tiết Kiệm', NULL, 'ACTIVE'),
+ ('VTP', 'Viettel Post', NULL, 'ACTIVE'),
+ ('SHOP', 'Cửa hàng tự giao', NULL, 'ACTIVE');
+
 COMMIT;

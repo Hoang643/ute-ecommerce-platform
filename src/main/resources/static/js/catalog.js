@@ -3,6 +3,7 @@ const productId = location.pathname.match(/^\/products\/(\d+)\/?$/)?.[1];
 const params = new URLSearchParams(location.search);
 import {element, getJson, photo, showPrices, showAvailability, productCard, favoriteControl} from './cards.js';
 import {addToCart} from './basket.js';
+import {api, token, toLogin} from './api.js';
 import {announce} from './site.js';
 
 function link(text, url) {
@@ -243,7 +244,32 @@ function renderDetail(product, categories, brands, attributes) {
         variants.append(button);
         if (variant === selected) choose();
     }
+    byId('ask').onclick = async () => {
+        if (!token()) return toLogin();
+        try {
+            const thread = await api('/chat','POST',{productId:product.id});
+            location.assign('/account/chat?id=' + thread.id);
+        } catch (error) { message.textContent = error.message; }
+    };
+    showReviews(product.id,0).catch(() => {});
     byId('detail').hidden = false;
+}
+
+async function showReviews(id, page) {
+    const data = await getJson('/api/catalog/products/' + id + '/reviews?page=' + page);
+    byId('reviews').hidden = false;
+    byId('rating-title').textContent = data.total
+        ? 'Đánh giá sản phẩm · ' + data.average.toFixed(1) + '/5 (' + data.total + ')' : 'Chưa có đánh giá';
+    for (const review of data.items) {
+        const block = element('article','');
+        block.append(element('strong', review.customer + ' · ' + '★'.repeat(review.rating)),
+            element('p', review.comment || ''));
+        if (review.reply) block.append(element('p', 'Phản hồi của shop: ' + review.reply));
+        byId('review-list').append(block);
+    }
+    const more = byId('more-reviews');
+    more.hidden = !data.hasNext;
+    more.onclick = () => showReviews(id, page + 1).catch(() => {});
 }
 
 async function load() {

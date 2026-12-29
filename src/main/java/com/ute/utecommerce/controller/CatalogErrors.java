@@ -11,7 +11,8 @@ import org.springframework.web.bind.annotation.RestControllerAdvice;
 import org.springframework.web.method.annotation.HandlerMethodValidationException;
 import org.springframework.web.server.ResponseStatusException;
 
-@RestControllerAdvice(assignableTypes = {ProductController.class, TaxonomyController.class, InventoryController.class})
+@RestControllerAdvice(assignableTypes = {ProductController.class, TaxonomyController.class, InventoryController.class,
+        ShoppingController.class, FulfillmentController.class, ChatController.class})
 public class CatalogErrors {
     @ExceptionHandler(ResponseStatusException.class)
     ResponseEntity<?> rejected(ResponseStatusException error) {
@@ -22,7 +23,7 @@ public class CatalogErrors {
     @ExceptionHandler({DataIntegrityViolationException.class, ConcurrencyFailureException.class})
     ResponseEntity<?> conflict() {
         return ResponseEntity.status(409).body(Map.of("message",
-                "Dữ liệu xung đột. Kiểm tra mã SKU, đường dẫn hoặc tải lại dữ liệu mới nhất."));
+                "Dữ liệu xung đột. Kiểm tra các mã đã nhập hoặc tải lại dữ liệu mới nhất."));
     }
 
     @ExceptionHandler({MethodArgumentNotValidException.class, HandlerMethodValidationException.class,

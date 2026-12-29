@@ -182,7 +182,11 @@ async function orderDetail() {
         </article></div>
         <div class="stack"><article class="panel"><h2>Người nhận</h2>
             <b>${escapeText(order.name)}</b><p>${escapeText(order.phone)}</p><p>${escapeText(data.address)}</p></article>
-            <article class="panel"><h2>Thanh toán</h2>${escapeText(order.method)} ${pill(order.payment)}</article>
+            <article class="panel"><h2>Thanh toán</h2>${escapeText(order.method)} ${pill(order.payment)}
+                ${order.method === 'QR' && order.payment === 'PENDING' ? `<form id="confirm-payment" data-order="${order.id}" class="stack">
+                    <p>Đối chiếu sao kê: ${money(order.total)}, nội dung ${escapeText(order.code)}.</p>
+                    <input name="reference" required maxlength="200" aria-label="Mã giao dịch ngân hàng" placeholder="Mã giao dịch ngân hàng">
+                    <button class="gold">Xác nhận đã nhận tiền</button></form>` : ''}</article>
             <article class="panel"><h2>Vận chuyển</h2>${data.shipments.length ? data.shipments.map(s => `<div class="rowline">
                 <div><b>${escapeText(s.shop)}</b><small>${escapeText(s.code)}</small>
                 <p>${escapeText([s.carrier,s.tracking].filter(Boolean).join(' · '))}</p></div>${pill(s.status)}</div>`).join('')
@@ -203,10 +207,12 @@ async function users() {
     const rows = data.items.map(u => [
         `<b>${escapeText(u.name)}</b><small>#${u.id}</small>`,
         escapeText(u.email) + (u.verified ? '' : '<small>Chưa xác thực</small>'),
-        escapeText(u.phone || '—'), u.roles.map(pill).join(''), date(u.createdAt), pill(u.status)
+        escapeText(u.phone || '—'), u.roles.map(pill).join(''), date(u.createdAt), pill(u.status),
+        u.id === me.id ? '' : `<button data-user="${u.id}" data-status="${u.status === 'BANNED' ? 'ACTIVE' : 'BANNED'}">
+            ${u.status === 'BANNED' ? 'Mở khóa' : 'Khóa'}</button>`
     ]);
     return `<section class="panel">${filter('Tên, email hoặc số điện thoại','role',['CUSTOMER','SELLER','ADMIN'])}
-        ${table(['Người dùng','Email','Điện thoại','Vai trò','Ngày tham gia','Trạng thái'],rows)}${pager(data)}</section>`;
+        ${table(['Người dùng','Email','Điện thoại','Vai trò','Ngày tham gia','Trạng thái','Thao tác'],rows)}${pager(data)}</section>`;
 }
 
 async function promotions() {
@@ -233,7 +239,8 @@ async function reviews() {
     const points = data.distribution.reduce((t,r) => t + r.count*r.rating,0);
     const rows = data.results.items.map(r => [escapeText(r.product),escapeText(r.customer),
         `<span class="star">${r.rating} ★</span>`,escapeText(r.comment || '—')
-            + (r.reply ? `<p>Phản hồi của shop · ${escapeText(r.reply)}</p>` : ''),date(r.createdAt),pill(r.status)]);
+            + (r.reply ? `<p>Phản hồi của shop · ${escapeText(r.reply)}</p>` : ''),date(r.createdAt),pill(r.status),
+        `<button data-review="${r.id}" data-status="${r.status === 'VISIBLE' ? 'HIDDEN' : 'VISIBLE'}">${r.status === 'VISIBLE' ? 'Ẩn' : 'Hiện'}</button>`]);
     return `<div class="split"><article class="panel">
         <h2>Điểm đánh giá trung bình</h2><h1 class="star">${n ? count(Math.round(points/n*10)/10) : '—'} / 5</h1>
         <p>Tổng số đánh giá · ${count(n)} lượt</p></article>
@@ -243,7 +250,7 @@ async function reviews() {
                 <progress max="${n || 1}" value="${amount}" aria-label="${k} sao"></progress>${count(amount)}</div>`;
         }).join('')}</article></div>
         <article class="panel">${filter('Sản phẩm, khách hàng hoặc nội dung','rating',[5,4,3,2,1])}
-            ${table(['Sản phẩm','Khách hàng','Điểm','Bình luận','Ngày gửi','Trạng thái'],rows)}
+            ${table(['Sản phẩm','Khách hàng','Điểm','Bình luận','Ngày gửi','Trạng thái','Thao tác'],rows)}
             ${pager(data.results)}</article>`;
 }
 
@@ -279,6 +286,35 @@ async function conversation(id, index) {
     }
 }
 
+async function change(path, method, body) {
+    const response = await fetch('/api/' + path, {method, body:JSON.stringify(body),
+        headers:{Authorization:'Bearer ' + access, 'Content-Type':'application/json'}});
+    if (!response.ok) {
+        const data = await response.json().catch(() => null);
+        el('notice').textContent = data?.message || 'Không thể thực hiện yêu cầu.';
+        return;
+    }
+    location.reload();
+}
+
+function actions() {
+    el('view').addEventListener('click', event => {
+        const user = event.target.closest('[data-user]');
+        const review = event.target.closest('[data-review]');
+        if (user && confirm('Đổi trạng thái tài khoản này?')) {
+            change('admin/users/' + user.dataset.user + '/status','PUT',{status:user.dataset.status});
+        }
+        if (review) change('admin/reviews/' + review.dataset.review + '/status','PUT',{status:review.dataset.status});
+    });
+    const form = el('confirm-payment');
+    if (form) form.onsubmit = event => {
+        event.preventDefault();
+        if (confirm('Bạn đã thấy khoản tiền này trên sao kê?')) {
+            change('admin/payments/' + form.dataset.order + '/confirm','POST',{reference:form.elements.reference.value});
+        }
+    };
+}
+
 async function init() {
     if (!access) return login();
     me = await api('account');
@@ -292,6 +328,7 @@ async function init() {
     el('notice').textContent = '';
     document.title = el('title').textContent + ' | UTECommerce Admin';
     if (el('print')) el('print').onclick = () => window.print();
+    actions();
     if (section === 'chat') {
         el('view').onclick = event => {
             const button = event.target.closest('[data-chat]');

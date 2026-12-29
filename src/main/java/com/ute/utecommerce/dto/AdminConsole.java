@@ -27,7 +27,7 @@ public final class AdminConsole {
     public record Discount(String code, String name, String shop, DiscountType type, BigDecimal amount,
                            BigDecimal minimum, BigDecimal maximum, LocalDateTime start, LocalDateTime end,
                            long uses, Integer limit, String status) {}
-    public record Feedback(String product, String customer, byte rating, String comment, String reply,
+    public record Feedback(Long id, String product, String customer, byte rating, String comment, String reply,
                            LocalDateTime createdAt, String status) {}
     public record Rating(byte rating, long count) {}
     public record Reviews(List<Rating> distribution, Slice<Feedback> results) {}

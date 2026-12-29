@@ -1,18 +1,17 @@
-import {cartRows, saveCart, storageKey} from './basket.js';
+import {cartRows, saveCart, syncCart, storageKey} from './basket.js';
+import {api, token, toLogin} from './api.js';
 
 const el = name => document.getElementById('sh-' + name);
 const cart = location.pathname === '/cart';
 const checkout = location.pathname === '/checkout';
 const success = location.pathname === '/order-success';
-const labels = {standard: 'Giao hàng tiêu chuẩn', express: 'Giao siêu tốc 2H',
-    cod: 'Thanh toán khi nhận hàng (COD)', qr: 'Chuyển khoản ngân hàng / QR Pay', wallet: 'Ví điện tử'};
 const moneyFormat = new Intl.NumberFormat('vi-VN', {style:'currency', currency:'VND', maximumFractionDigits:2});
 const money = amount => moneyFormat.format(amount);
 const count = items => items.reduce((sum, row) => sum + row.quantity, 0);
 let rows = [];
-let coupon = false;
 let delivery = 'standard';
 let version = '';
+const requestId = Array.from(crypto.getRandomValues(new Uint8Array(16)), b => b.toString(16).padStart(2,'0')).join('');
 let busy = false;
 
 function node(tag, text = '', style = '') {
@@ -69,7 +68,7 @@ async function refresh(items) {
         const product = await details.get(row.id);
         const sku = product?.variants.find(v => v.id === row.variantId && v.status === 'ACTIVE');
         if (!sku) return {...row, available:0, unavailable:true};
-        return {...row, name:product.name, shopName:product.shopName, variant:sku.name || sku.sku,
+        return {...row, name:product.name, shopName:product.shopName, shopId:product.shopId, variant:sku.name || sku.sku,
             price:sku.price, available:sku.availableQuantity, imageUrl:sku.imageUrl || product.images[0]?.imageUrl};
     }));
 }
@@ -197,33 +196,18 @@ function renderCart() {
     if (replacement && replacement.getAttribute('aria-label') === focusLabel) replacement.focus({preventScroll:true});
 }
 
+const goods = items => items.reduce((sum,row) => sum + Math.round(row.price * 100) * row.quantity, 0) / 100;
+
 function recalculate() {
     const items = rows.filter(r => r.selected && !r.unavailable);
-    const subtotal = items.reduce((sum,row) => sum + row.price * row.quantity,0);
-    const fee = cart ? 0 : delivery === 'express' ? 45000 : 30000;
-    const saved = coupon ? Math.round(subtotal * 0.1) : 0;
+    const subtotal = goods(items);
+    // One parcel and one delivery fee for each shop.
+    const parcels = new Set(items.map(r => r.shopId)).size;
+    const fee = cart ? 0 : (delivery === 'express' ? 45000 : 30000) * parcels;
     el('subtotal').textContent = money(subtotal);
-    el('savings').textContent = money(-saved || 0);
-    el('fee').textContent = cart ? 'Tính khi thanh toán' : money(fee);
-    el('total').textContent = money(subtotal + fee - saved);
-}
-
-function renderCoupon() {
-    el('discount').value = coupon ? 'UTE10' : '';
-    el('discount').readOnly = coupon;
-    el('apply').textContent = coupon ? 'Gỡ mã' : 'Áp dụng';
-    el('feedback').textContent = coupon ? 'Đã áp dụng giảm 10% cho đơn thử.' : '';
-    el('coupon').onsubmit = event => {
-        event.preventDefault();
-        if (!coupon && el('discount').value.trim().toUpperCase() !== 'UTE10') {
-            el('feedback').textContent = 'Dùng mã thử UTE10 để giảm 10%.';
-            return;
-        }
-        coupon = !coupon;
-        sessionStorage.setItem(storageKey('discount'),String(coupon));
-        renderCoupon();
-        recalculate();
-    };
+    el('fee').textContent = cart ? 'Tính khi thanh toán' : money(fee) + (parcels > 1 ? ' (' + parcels + ' shop)' : '');
+    el('total').textContent = money(subtotal + fee);
+    return subtotal + fee;
 }
 
 function summaryLines() {
@@ -232,29 +216,8 @@ function summaryLines() {
     recalculate();
 }
 
-function renderSuccess() {
-    const receipt = JSON.parse(sessionStorage.getItem(storageKey('demo')));
-    if (!receipt || receipt.code !== new URLSearchParams(location.search).get('demo') || !receipt.items?.length) {
-        return empty('Chưa có đơn thử trong phiên này','/cart','Xem giỏ hàng');
-    }
-    rows = receipt.items;
-    delivery = receipt.delivery;
-    coupon = receipt.coupon;
-    el('success').hidden = false;
-    el('receipt').hidden = false;
-    el('coupon').hidden = true;
-    el('order-code').textContent = receipt.code;
-    el('shipping-name').textContent = labels[delivery];
-    el('payment-name').textContent = labels[receipt.payment];
-    el('copy-code').onclick = async () => {
-        try {
-            await navigator.clipboard.writeText(receipt.code);
-            el('copied').textContent = 'Đã sao chép mã đơn thử.';
-        } catch {
-            el('copied').textContent = 'Hãy chọn mã để sao chép thủ công.';
-        }
-    };
-    summaryLines();
+async function renderSuccess() {
+    await (await import('./pay.js')).showPayment();
 }
 
 async function finish(event) {
@@ -268,39 +231,50 @@ async function finish(event) {
         if (version !== JSON.stringify(cartRows()) || current.some((row,i) => row.quantity > row.available || row.price !== rows[i].price)) {
             throw new Error('Giỏ hàng, giá hoặc tồn kho đã thay đổi. Vui lòng quay lại giỏ hàng để kiểm tra.');
         }
-        // The demonstration never serializes the recipient fields or calls an order/payment endpoint.
-        const code = 'DEMO-' + Date.now().toString(36).toUpperCase();
-        const payment = el('checkout').elements.payment.value;
-        sessionStorage.setItem(storageKey('demo'), JSON.stringify({code, payment, delivery, coupon, items:current}));
-        el('checkout').reset();
-        location.assign('/order-success?demo=' + code);
+        const fields = Object.fromEntries(new FormData(el('checkout')));
+        const placed = await api('/customer/orders', 'POST', {
+            ...fields, requestId, expectedTotal: recalculate(),
+            items: rows.map(row => ({variantId:row.variantId, quantity:row.quantity}))
+        });
+        const ordered = new Set(rows.map(row => row.variantId));
+        saveCart(cartRows().filter(row => !ordered.has(row.variantId)));
+        location.assign('/order-success?order=' + placed.id);
     } catch (error) {
-        el('error').textContent = error.message || 'Không thể tạo đơn thử. Vui lòng thử lại.';
+        el('error').textContent = error.message || 'Không thể đặt hàng. Vui lòng thử lại.';
         el('submit').disabled = false;
         busy = false;
     }
 }
 
+async function prefill() {
+    const addresses = await api('/customer/addresses');
+    const preferred = addresses.find(a => a.isDefault) || addresses[0];
+    if (!preferred) return;
+    const form = el('checkout').elements;
+    for (const key of ['receiverName','receiverPhone','province','district','ward','addressDetail']) {
+        if (!form[key].value) form[key].value = preferred[key] || '';
+    }
+}
+
 async function init() {
-    const title = cart ? 'Giỏ hàng' : checkout ? 'Thanh toán' : 'Đặt hàng thử thành công';
+    const title = cart ? 'Giỏ hàng' : checkout ? 'Thanh toán' : 'Đặt hàng thành công';
     el('current').textContent = title;
     document.title = title + ' | UTECommerce';
     el('back-cart').hidden = cart;
     el('status').textContent = '';
     if (success) {
-        el('layout').hidden = false;
-        renderSuccess();
+        await renderSuccess();
         return;
     }
     el('heading').textContent = cart ? 'Giỏ hàng của bạn' : 'Thanh toán đơn hàng';
     el('heading').hidden = false;
+    if (checkout && !token()) return toLogin();
     el('status').textContent = 'Đang kiểm tra giá và tồn kho…';
+    await syncCart().catch(() => {});
     const items = cartRows();
     version = JSON.stringify(items);
     rows = await refresh(cart ? items : items.filter(row => row.selected));
     el('status').textContent = '';
-    coupon = sessionStorage.getItem(storageKey('discount')) === 'true';
-    renderCoupon();
     el('layout').hidden = false;
     if (cart) {
         el('cart').hidden = false;
@@ -320,6 +294,7 @@ async function init() {
         };
         el('checkout').onsubmit = finish;
         summaryLines();
+        prefill().catch(() => {});
     }
 }
 

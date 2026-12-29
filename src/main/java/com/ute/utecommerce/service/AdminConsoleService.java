@@ -114,7 +114,7 @@ public class AdminConsoleService {
                 select r.rating, count(r) from Review r group by r.rating order by r.rating desc
                 """, Rating.class).getResultList();
         var results = slice(em.createQuery("""
-                select r.orderItem.productName, r.user.fullName, r.rating, r.comment,
+                select r.id, r.orderItem.productName, r.user.fullName, r.rating, r.comment,
                     r.sellerReply, r.createdAt, r.status
                 from Review r where (:rating = 0 or r.rating = :rating) and
                     (:q = '' or locate(lower(:q),lower(r.orderItem.productName)) > 0

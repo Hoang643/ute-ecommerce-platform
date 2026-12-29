@@ -19,10 +19,11 @@ public final class CustomerAccount {
     public record Notice(Long id, String title, String content, String type, String targetUrl, boolean isRead,
                          LocalDateTime createdAt) {}
     public record Notices(List<Notice> items, int page, int totalPages, long unread) {}
-    public record Line(String productName, String variantName, String sku, String imageUrl,
+    public record Step(String status, String note, String location, LocalDateTime at) {}
+    public record Line(Long id, boolean reviewed, String productName, String variantName, String sku, String imageUrl,
                        BigDecimal unitPrice, int quantity, BigDecimal totalPrice) {}
-    public record Parcel(String shopName, String shopOrderCode, ShopOrderStatus status,
-                         String carrier, String trackingNumber, List<Line> items) {}
+    public record Parcel(Long id, String shopName, String shopOrderCode, ShopOrderStatus status,
+                         String carrier, String trackingNumber, List<Line> items, List<Step> timeline) {}
     public record Purchase(Long id, String orderCode, LocalDateTime createdAt, String paymentMethod,
                            String paymentStatus, BigDecimal totalAmount, BigDecimal subtotal,
                            BigDecimal shippingFee, BigDecimal discountAmount,

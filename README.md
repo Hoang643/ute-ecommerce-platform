@@ -15,7 +15,7 @@ Dự án chuyển 33 thiết kế trong [UTECommerce — Web UI/UX Design trên 
 | Quản lý danh mục | `/manage#categories`, `/manage#brands`, `/manage#attributes`, `/manage#review` | ADMIN quản lý danh mục, thương hiệu, thuộc tính và xét duyệt sản phẩm. |
 | Quản trị sàn | `/admin`, `/admin/orders`, `/admin/orders/{id}`, `/admin/users`, `/admin/promotions`, `/admin/reviews`, `/admin/chat`, `/admin/reports` | Các trang này phục vụ tra cứu và báo cáo. Chat chỉ hiển thị các cuộc hội thoại mà quản trị viên là thành viên. |
 
-**Đặt hàng thử** dùng mã giảm giá mô phỏng `UTE10` và lưu kết quả trong phiên trình duyệt. Thử đặt hàng không thu tiền, tạo đơn trên máy chủ, trừ kho hay xóa giỏ hàng. Lịch sử đơn và báo cáo chỉ dùng đơn từ cơ sở dữ liệu.
+**Đặt hàng** yêu cầu tài khoản CUSTOMER. Đơn được tạo trên máy chủ, giữ tồn kho khi đặt và trừ kho khi cửa hàng giao đi. Xem mục “Đơn hàng, thanh toán, vận chuyển và tin nhắn”.
 
 Các trang tải dữ liệu qua `/api/account`, `/api/customer/**`, `/api/admin/console/**` và các API sản phẩm bên dưới. Spring Security kiểm tra quyền ở API. Đường dẫn HTML chỉ trả về giao diện ban đầu.
 
@@ -36,6 +36,18 @@ Các trang khách hàng nằm trực tiếp trong [templates](src/main/resources
 | `/products/{id}` | Khách | Xem ảnh, thông số và mô tả. Đổi biến thể để xem giá và số lượng khả dụng. |
 | [Quản lý](http://localhost:8080/manage) | SELLER | Tạo, sửa, ngừng bán hoặc xóa mềm sản phẩm của shop. Quản lý biến thể, nhập xuất và xem lịch sử kho. |
 | [Quản lý](http://localhost:8080/manage) | ADMIN | Quản lý danh mục nhiều cấp và thương hiệu. Tạo thuộc tính, thêm giá trị, duyệt hoặc từ chối sản phẩm. |
+
+## Đơn hàng, thanh toán, vận chuyển và tin nhắn
+
+- **Giỏ hàng**: khách đã đăng nhập được lưu thêm trên máy chủ (`/api/customer/cart`).
+- **Đặt hàng**: mỗi cửa hàng là một đơn con, phí 30.000 ₫ (tiêu chuẩn) hoặc 45.000 ₫ (nhanh). Trạng thái: PENDING → CONFIRMED → PROCESSING → SHIPPING → DELIVERED → COMPLETED. Người bán xử lý tại `/seller/orders`.
+- **Hủy**: khách hủy khi mọi đơn con còn PENDING và chưa thanh toán. Người bán chỉ hủy được đơn COD trước khi giao.
+- **COD**: đơn thành đã thanh toán khi mọi đơn con chưa hủy đã giao.
+- **QR**: cấu hình `PAYMENT_BANK_ID`, `PAYMENT_ACCOUNT_NUMBER`, `PAYMENT_ACCOUNT_NAME`. Ảnh mã lấy từ img.vietqr.io. Quản trị viên đối chiếu sao kê rồi xác nhận trong chi tiết đơn (`/admin/orders/{id}`). Đơn chưa xác nhận sau 24 giờ tự hủy.
+- **Vận chuyển**: CSDL đã có sẵn cần chạy lệnh `INSERT IGNORE INTO shipping_providers` trong [seed](database/seed.sql). Người bán nhập mã vận đơn và cập nhật hành trình thủ công.
+- **Đánh giá**: khách đánh giá từng sản phẩm đã giao. Người bán phản hồi, quản trị viên ẩn hoặc hiện.
+- **Tin nhắn và thông báo**: gửi qua REST (`/api/chat`), nhận thời gian thực qua WebSocket `/ws` (khung đầu tiên là access token). Phiên lưu trong bộ nhớ nên chỉ hỗ trợ một máy chủ ứng dụng.
+- **Chưa làm**: hoàn tiền, mã giảm giá, tự động đối soát chuyển khoản, tích hợp API hãng vận chuyển, gửi ảnh trong chat.
 
 ### Chạy cục bộ
 

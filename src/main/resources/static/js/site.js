@@ -1,4 +1,4 @@
-import {cartCount} from './basket.js';
+import {cartCount, syncCart} from './basket.js';
 
 let timer;
 export function announce(message) {
@@ -45,6 +45,8 @@ async function initHeader() {
     if (sessionStorage.getItem('ute-access') !== token) return;
     sessionStorage.setItem('ute-user-id',me.id);
     updateBasket();
+    import('./live.js').catch(() => {});
+    if (me.roles.includes('CUSTOMER')) syncCart().catch(() => {});
     document.querySelectorAll('[data-ute-role]').forEach(a => a.hidden = !me.roles.includes(a.dataset.uteRole));
     if (!me.roles.includes('CUSTOMER')) {
         document.querySelectorAll('.ac-menu a[href="/account/addresses"],.ac-menu a[href="/account/notifications"],.ac-menu a[href="/account/orders"]')
@@ -52,11 +54,11 @@ async function initHeader() {
         const admin = me.roles.includes('ADMIN');
         document.querySelectorAll('a[href="/account/orders"]').forEach(link => {
             if (link.hidden) return;
-            link.href = admin ? '/admin/orders' : '/manage#products';
+            link.href = admin ? '/admin/orders' : '/seller/orders';
             const title = link.querySelector('strong') || link;
             title.textContent = admin ? 'Quản lý đơn hàng' : 'Kênh bán hàng';
             const caption = link.querySelector('span');
-            if (caption) caption.textContent = admin ? 'Tra cứu đơn trên sàn' : 'Quản lý sản phẩm và kho';
+            if (caption) caption.textContent = admin ? 'Tra cứu đơn trên sàn' : 'Xử lý đơn và vận chuyển';
         });
     }
 }

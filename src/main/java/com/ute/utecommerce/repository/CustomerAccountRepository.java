@@ -31,6 +31,15 @@ public interface CustomerAccountRepository extends Repository<Order, Long> {
     @Query("select s from Shipment s join fetch s.provider where s.shopOrder.id in :shopOrderIds")
     List<Shipment> shipments(List<Long> shopOrderIds);
 
+    @Query("select h from OrderStatusHistory h where h.shopOrder.id in :shopOrderIds order by h.createdAt, h.id")
+    List<OrderStatusHistory> history(List<Long> shopOrderIds);
+
+    @Query("select t from ShipmentTracking t where t.shipment.shopOrder.id in :shopOrderIds order by t.eventAt, t.id")
+    List<ShipmentTracking> tracking(List<Long> shopOrderIds);
+
+    @Query("select r.orderItem.id from Review r where r.orderItem.shopOrder.id in :shopOrderIds")
+    List<Long> reviewed(List<Long> shopOrderIds);
+
     @Modifying(flushAutomatically = true, clearAutomatically = true)
     @Query("update Notification n set n.isRead = true, n.readAt = :now where n.user.id = :actor and n.isRead = false")
     void markRead(Long actor, LocalDateTime now);

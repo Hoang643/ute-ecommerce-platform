@@ -105,17 +105,27 @@ public class CustomerAccountService {
         if (rows.isEmpty()) return List.of();
         var parcels = account.parcels(rows.stream().map(Order::getId).toList());
         var ids = parcels.stream().map(ShopOrder::getId).toList();
+        var reviewed = new HashSet<>(account.reviewed(ids));
+        Map<Long,List<Step>> timelines = new HashMap<>();
+        if (detail) {
+            account.history(ids).forEach(h -> timelines.computeIfAbsent(h.getShopOrder().getId(), key -> new ArrayList<>())
+                    .add(new Step(h.getNewStatus(),h.getNote(),null,h.getCreatedAt())));
+            account.tracking(ids).forEach(t -> timelines.computeIfAbsent(t.getShipment().getShopOrder().getId(),
+                    key -> new ArrayList<>()).add(new Step(null,t.getDescription(),t.getLocation(),t.getEventAt())));
+            timelines.values().forEach(steps -> steps.sort(Comparator.comparing(Step::at)));
+        }
         var lines = account.lines(ids).stream().collect(Collectors.groupingBy(i -> i.getShopOrder().getId(),
-                Collectors.mapping(i -> new Line(i.getProductName(),i.getVariantName(),i.getSku(),i.getImageUrl(),
+                Collectors.mapping(i -> new Line(i.getId(),reviewed.contains(i.getId()),i.getProductName(),i.getVariantName(),i.getSku(),i.getImageUrl(),
                         i.getUnitPrice(),i.getQuantity(),i.getTotalPrice()),Collectors.toList())));
         Map<Long,Shipment> shipping = new HashMap<>();
         if (detail) account.shipments(ids).forEach(s -> shipping.put(s.getShopOrder().getId(),s));
         Map<Long,List<Parcel>> byOrder = new HashMap<>();
         for (var s : parcels) {
             Shipment tracking = shipping.get(s.getId());
-            var parcel = new Parcel(s.getShop().getName(),s.getShopOrderCode(),s.getStatus(),
+            var parcel = new Parcel(s.getId(),s.getShop().getName(),s.getShopOrderCode(),s.getStatus(),
                     tracking == null ? null : tracking.getProvider().getName(),
-                    tracking == null ? null : tracking.getTrackingNumber(),lines.getOrDefault(s.getId(),List.of()));
+                    tracking == null ? null : tracking.getTrackingNumber(),lines.getOrDefault(s.getId(),List.of()),
+                    timelines.getOrDefault(s.getId(),List.of()));
             byOrder.computeIfAbsent(s.getOrder().getId(), key -> new ArrayList<>()).add(parcel);
         }
         return rows.stream().map(o -> new Purchase(o.getId(),o.getOrderCode(),o.getCreatedAt(),o.getPaymentMethod(),

@@ -1,5 +1,6 @@
 import {favorites, toggleFavorite, addToCart} from './basket.js';
 import {announce} from './site.js';
+import {api as call, dateTime} from './api.js';
 
 const byId = id => document.getElementById(id);
 const content = byId('ac-content');
@@ -235,7 +236,7 @@ async function addresses() {
     });
 }
 
-function parcelCard(parcel) {
+function parcelCard(parcel, detailed = false) {
     return `<section class="ac-stack">
         <div class="ac-row"><strong>${escape(parcel.shopName)} · ${escape(parcel.shopOrderCode)}</strong>
             <span class="ac-badge">${escape(statusNames[parcel.status] || parcel.status)}</span></div>
@@ -244,8 +245,26 @@ function parcelCard(parcel) {
             ${image(item.imageUrl)}
             <div><strong>${escape(item.productName)}</strong><p>${escape(item.variantName || item.sku)} · SL ${item.quantity}</p></div>
             <strong class="ac-price">${currency(item.totalPrice)}</strong>
-        </div>`).join('')}
+        </div>${detailed ? reviewControl(parcel,item) : ''}`).join('')}
+        ${detailed ? timeline(parcel) : ''}
     </section>`;
+}
+
+const delivered = parcel => ['DELIVERED','COMPLETED'].includes(parcel.status);
+
+function reviewControl(parcel, item) {
+    if (!delivered(parcel)) return '';
+    if (item.reviewed) return '<p>Bạn đã đánh giá sản phẩm này.</p>';
+    return `<form class="ac-tools" data-review="${item.id}">
+        <select name="rating" aria-label="Số sao">${[5,4,3,2,1].map(n => `<option value="${n}">${n} sao</option>`).join('')}</select>
+        <input name="comment" maxlength="2000" aria-label="Nhận xét" placeholder="Nhận xét của bạn">
+        <button>Gửi đánh giá</button></form>`;
+}
+
+function timeline(parcel) {
+    return `<div class="ac-border"><h2>Theo dõi đơn</h2>${parcel.timeline.map(step => `<p>${escape(dateTime(step.at))} ·
+        ${escape([statusNames[step.status], step.note, step.location].filter(Boolean).join(' · '))}</p>`).join('')}</div>
+        ${parcel.status === 'DELIVERED' ? `<div><button class="ac-gold" data-received="${parcel.id}">Đã nhận được hàng</button></div>` : ''}`;
 }
 
 async function orders() {
@@ -257,7 +276,7 @@ async function orders() {
     const rows = await api(customer + '/orders?' + filter);
     const cards = rows.items.map(order => `<article class="ac-card ac-pad ac-stack">
         <div class="ac-row"><strong>Mã đơn · ${escape(order.orderCode)}</strong><span>${date(order.createdAt)}</span></div>
-        ${order.shops.map(parcelCard).join('')}
+        ${order.shops.map(parcel => parcelCard(parcel)).join('')}
         <div class="ac-row ac-border"><strong>Tổng tiền · <span class="ac-price">${currency(order.totalAmount)}</span></strong>
             <a href="/account/orders/${order.id}" class="ac-btn ac-gold">Xem chi tiết</a></div>
     </article>`).join('');
@@ -283,17 +302,43 @@ async function detail() {
                 <p>${escape(fullAddress(delivery))}</p>
             </div>
             <div class="ac-card ac-pad ac-stack"><h2>Thanh toán</h2>
-                <strong>${paymentMethod === 'COD' ? 'Thanh toán khi nhận hàng' : escape(paymentMethod)}</strong>
+                <strong>${paymentMethod === 'COD' ? 'Thanh toán khi nhận hàng'
+                    : paymentMethod === 'QR' ? 'Chuyển khoản qua mã QR' : escape(paymentMethod)}</strong>
                 <p>${escape(paymentNames[paymentStatus] || paymentStatus)}</p>
+                ${paymentMethod === 'QR' && paymentStatus === 'PENDING'
+                    ? `<a class="ac-btn ac-gold" href="/order-success?order=${order.id}">Xem mã QR thanh toán</a>` : ''}
             </div>
         </div>
-        ${order.shops.map(s => `<div class="ac-card ac-pad">${parcelCard(s)}</div>`).join('')}
+        ${order.shops.map(s => `<div class="ac-card ac-pad">${parcelCard(s,true)}</div>`).join('')}
         <div class="ac-card ac-pad ac-stack">
             <div class="ac-row">Tạm tính <strong>${currency(order.subtotal)}</strong></div>
             <div class="ac-row">Phí vận chuyển <strong>${currency(order.shippingFee)}</strong></div>
             <div class="ac-row">Giảm giá <strong>− ${currency(order.discountAmount)}</strong></div>
             <div class="ac-row ac-border"><b>Tổng thanh toán</b><strong class="ac-price">${currency(order.totalAmount)}</strong></div>
-        </div>`;
+        </div>
+        ${paymentStatus === 'PENDING' && order.shops.every(s => ['PENDING','CANCELLED'].includes(s.status))
+            ? '<div><button class="ac-danger" data-cancel>Hủy đơn hàng</button></div>' : ''}`;
+    const run = async (operation, done) => {
+        await operation();
+        await detail();
+        announce(done);
+    };
+    const cancel = content.querySelector('[data-cancel]');
+    if (cancel) handle(cancel, async () => {
+        if (!window.confirm('Hủy đơn hàng này?')) return;
+        await run(() => call(customer + '/orders/' + order.id + '/cancel','POST'), 'Đã hủy đơn hàng.');
+    });
+    content.querySelectorAll('[data-received]').forEach(button => handle(button, () =>
+        run(() => call(customer + '/shop-orders/' + button.dataset.received + '/received','POST'), 'Đã xác nhận nhận hàng.')));
+    content.querySelectorAll('[data-review]').forEach(form => form.onsubmit = async event => {
+        event.preventDefault();
+        const button = form.querySelector('button');
+        button.disabled = true;
+        try {
+            await run(() => call(customer + '/order-items/' + form.dataset.review + '/review','POST',
+                {rating:Number(form.elements.rating.value), comment:form.elements.comment.value}), 'Đã gửi đánh giá.');
+        } catch (error) { fail(error); button.disabled = false; }
+    });
 }
 
 async function notifications() {
@@ -310,7 +355,7 @@ async function notifications() {
         <div class="ac-row"><h2>${escape(n.title)}</h2><span>${date(n.createdAt)}</span></div>
         <p>${escape(n.content)}</p>
         <div class="ac-tools">
-            ${/^\/(?:products(?:\/[0-9]+)?|promotions|account\/orders(?:\/[0-9]+)?)$/.test(n.targetUrl)
+            ${/^\/(?:products(?:\/[0-9]+)?|promotions|account\/orders(?:\/[0-9]+)?|account\/chat|seller\/orders)$/.test(n.targetUrl)
                 ? `<a class="ac-btn" href="${escape(n.targetUrl)}">Xem chi tiết</a>` : ''}
             ${n.isRead ? '' : `<button data-notice="${n.id}">Đánh dấu đã đọc</button>`}
         </div>

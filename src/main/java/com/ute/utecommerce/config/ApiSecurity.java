@@ -29,15 +29,16 @@ public class ApiSecurity {
                         .accessDeniedHandler((req,res,ex) -> res.setStatus(403)))
                 .authorizeHttpRequests(a -> a
                         .dispatcherTypeMatchers(DispatcherType.ERROR).permitAll()
-                        .requestMatchers("/css/**", "/js/**", "/images/**").permitAll()
+                        .requestMatchers("/css/**", "/js/**", "/images/**", "/ws").permitAll()
                         .requestMatchers(HttpMethod.GET, "/", "/products", "/products/*", "/manage",
                                 "/login", "/register", "/forgot-password", "/reset-password", "/verify",
                                 "/cart", "/checkout", "/order-success", "/about", "/contact", "/promotions",
                                 "/account", "/account/addresses", "/account/orders", "/account/orders/*",
                                 "/account/wishlist", "/account/notifications", "/admin", "/admin/orders",
                                 "/admin/orders/*", "/admin/users", "/admin/promotions", "/admin/chat",
-                                "/admin/reviews", "/admin/reports",
-                                "/api/catalog/options", "/api/catalog/products", "/api/catalog/products/*").permitAll()
+                                "/admin/reviews", "/admin/reports", "/account/chat", "/seller/orders",
+                                "/api/catalog/options", "/api/catalog/products", "/api/catalog/products/*",
+                                "/api/catalog/products/*/reviews").permitAll()
                         .requestMatchers("/api/auth/register", "/api/auth/login", "/api/auth/verify",
                                 "/api/auth/resend", "/api/auth/forgot-password", "/api/auth/reset-password",
                                 "/api/auth/refresh").permitAll()

@@ -113,7 +113,8 @@ public class ProductQueryService {
                         attributes.getOrDefault(v.getId(), List.of()))).toList();
         return new Detail(id, p.getName(), p.getSlug(), p.getShop().getName(), p.getCategory().getId(), brandId(p),
                 p.getShortDescription(), p.getDescription(), p.getStatus(), p.getApprovalStatus(),
-                published ? null : p.getRejectionReason(), p.getUpdatedAt(), photos, specs, skus);
+                published ? null : p.getRejectionReason(), p.getUpdatedAt(), photos, specs, skus,
+                p.getShop().getId());
     }
 
     static ResponseStatusException missing() {
